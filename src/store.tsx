@@ -1,5 +1,6 @@
 import * as React from "react"
 import {
+  STARTING_VERSION,
   getRuleProposal,
   initialIssues,
   initialRules,
@@ -26,7 +27,7 @@ export interface RuleFlow {
   name: string
   why: string
   scope: RuleScope
-  published?: boolean
+  publishedVersion?: number
   open: boolean
 }
 
@@ -41,16 +42,17 @@ interface State {
   flow: RuleFlow | null
   modal: "allow" | "wrong" | null
   systemVersion: number
-  guide: { visible: boolean; intro: boolean; usedPalette: boolean; sawHistory: boolean }
+  historyVersion: number | null
+  guide: { visible: boolean; intro: boolean; introduced: boolean }
 }
 
 type Action =
-  | { type: "go"; view: View }
+  | { type: "go"; view: View; historyVersion?: number }
   | { type: "openScreen"; screenId: string; issueId?: string | null }
   | { type: "select"; issueId: string | null }
-  | { type: "setStatus"; issueId: string; status: IssueStatus }
+  | { type: "setStatus"; issueId: string; status: Exclude<IssueStatus, "promoted">; note?: string }
   | { type: "startFlow"; issueId: string }
-  | { type: "updateFlow"; patch: Partial<RuleFlow> }
+  | { type: "updateFlow"; patch: Partial<Pick<RuleFlow, "name" | "why" | "scope">> & { step?: "define" | "impact" } }
   | { type: "closeFlow" }
   | { type: "publish" }
   | { type: "revert"; toVersion: number }
@@ -70,8 +72,9 @@ const initialState: State = {
   tools: initialTools,
   flow: null,
   modal: null,
-  systemVersion: 14,
-  guide: { visible: true, intro: true, usedPalette: false, sawHistory: false },
+  systemVersion: STARTING_VERSION,
+  historyVersion: null,
+  guide: { visible: false, intro: false, introduced: false },
 }
 
 function reducer(state: State, action: Action): State {
@@ -80,7 +83,7 @@ function reducer(state: State, action: Action): State {
       return {
         ...state,
         view: action.view,
-        guide: action.view === "history" && state.issues.some((i) => i.status === "promoted") ? { ...state.guide, sawHistory: true } : state.guide,
+        historyVersion: action.view === "history" ? action.historyVersion ?? null : null,
       }
     case "openScreen":
       return {
@@ -89,16 +92,21 @@ function reducer(state: State, action: Action): State {
         screenId: action.screenId,
         selectedIssueId:
           action.issueId === undefined
-            ? state.issues.find((i) => i.screenId === action.screenId && i.status === "open")?.id ?? null
+            ? state.issues.find((i) => i.screenId === action.screenId && i.status === "open")?.id ?? state.issues.find((i) => i.screenId === action.screenId)?.id ?? null
             : action.issueId,
       }
     case "select":
       return { ...state, selectedIssueId: action.issueId }
     case "setStatus":
-      return { ...state, issues: state.issues.map((i) => (i.id === action.issueId ? { ...i, status: action.status } : i)) }
+      return {
+        ...state,
+        issues: state.issues.map((i) => i.id === action.issueId && i.status !== "promoted"
+          ? { ...i, status: action.status, note: action.note?.trim() || undefined }
+          : i),
+      }
     case "startFlow": {
       const issue = state.issues.find((i) => i.id === action.issueId)
-      if (!issue) return state
+      if (issue?.status !== "open") return state
       const proposal = getRuleProposal(issue, state.rules)
       if (!proposal) return state
       return {
@@ -110,12 +118,12 @@ function reducer(state: State, action: Action): State {
       }
     }
     case "updateFlow":
-      return state.flow ? { ...state, flow: { ...state.flow, ...action.patch } } : state
+      return state.flow?.open && state.flow.step !== "publish" ? { ...state, flow: { ...state.flow, ...action.patch } } : state
     case "closeFlow":
       return { ...state, flow: !state.flow || state.flow.step === "publish" ? null : { ...state.flow, step: "define", open: false } }
     case "publish": {
       const f = state.flow
-      if (f?.step !== "publish" || !f.open || f.why.trim().length < 8) return state
+      if (f?.step !== "impact" || !f.open || !f.why.trim()) return state
       const issue = state.issues.find((i) => i.id === f.issueId)
       if (issue?.status !== "open") return state
       const proposal = getRuleProposal(issue, state.rules, f.scope)
@@ -123,21 +131,22 @@ function reducer(state: State, action: Action): State {
       const v = state.systemVersion + 1
       const rule: Rule = {
         id: `rule-v${v}`,
-        name: f.name,
+        name: f.name.trim() || proposal.name,
         category: proposal.category,
         value: proposal.value,
-        why: f.why,
+        why: f.why.trim(),
         scope: ruleScopeLabel(f.scope),
         version: v,
         author: "Amber",
         isNew: true,
+        sourceIssueId: issue.id,
       }
       const version: Version = {
         version: v,
-        summary: `Added rule: ${f.name}`,
+        summary: `Added rule: ${rule.name}`,
         author: "Amber",
         when: "Just now",
-        diff: ruleDiff(proposal, f.scope, f.why),
+        diff: ruleDiff(proposal, f.scope, rule.why),
       }
       return {
         ...state,
@@ -145,16 +154,19 @@ function reducer(state: State, action: Action): State {
         rules: [rule, ...state.rules.map((r) => ({ ...r, isNew: false }))],
         versions: [version, ...state.versions],
         issues: state.issues.map((i) => (i.id === f.issueId ? { ...i, status: "promoted" } : i)),
+        flow: { ...f, name: rule.name, why: rule.why, step: "publish", publishedVersion: v },
       }
     }
     case "revert": {
-      const gone = state.rules.filter((r) => r.version > action.toVersion).map((r) => r.id)
+      if (state.systemVersion <= STARTING_VERSION || action.toVersion !== state.versions[1]?.version) return state
+      const removedSources = new Set(state.rules.filter((r) => r.version > action.toVersion).map((r) => r.sourceIssueId))
       return {
         ...state,
         systemVersion: action.toVersion,
+        historyVersion: null,
         versions: state.versions.filter((v) => v.version <= action.toVersion),
-        rules: state.rules.filter((r) => !gone.includes(r.id)),
-        issues: state.issues.map((i) => (i.status === "promoted" ? { ...i, status: "open" } : i)),
+        rules: state.rules.filter((r) => r.version <= action.toVersion),
+        issues: state.issues.map((i) => i.status === "promoted" && removedSources.has(i.id) ? { ...i, status: "open" } : i),
         flow: null,
       }
     }
@@ -187,7 +199,7 @@ function reducer(state: State, action: Action): State {
     case "guide":
       return { ...state, guide: { ...state.guide, ...action.patch } }
     case "reset":
-      return { ...initialState, guide: { ...initialState.guide, visible: state.guide.visible, intro: false } }
+      return { ...initialState, guide: { ...state.guide, intro: false } }
   }
 }
 
@@ -196,7 +208,7 @@ const Ctx = React.createContext<{ state: State; dispatch: React.Dispatch<Action>
 export function StoreProvider({ children, initialView }: { children: React.ReactNode; initialView?: View }) {
   const [state, dispatch] = React.useReducer(reducer, initialState, (s) => {
     const hash = (typeof window !== "undefined" ? window.location.hash.replace(/^#\/?/, "") : "") as View
-    return { ...s, view: initialView ?? (VIEWS.includes(hash) ? hash : s.view), guide: { ...s.guide, intro: !initialView } }
+    return { ...s, view: initialView ?? (VIEWS.includes(hash) ? hash : s.view) }
   })
 
   React.useEffect(() => {

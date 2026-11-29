@@ -1,39 +1,34 @@
 import * as React from "react"
-import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field"
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field"
 import { Textarea } from "@ui-sdk/react/textarea"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
-import { SparklesIcon } from "lucide-react"
 import { Button, fieldLabel, Modal, textareaClass } from "@/components/ui"
-import { useIssueActions } from "@/actions"
+import { REVIEW_RESULT_ID, useIssueActions } from "@/actions"
+import { CHECKOUT_EVIDENCE, WRONG_REASONS } from "@/data"
 import { useStore } from "@/store"
 
 export function AllowModal() {
   const { state, dispatch } = useStore()
   const actions = useIssueActions()
   const issueId = state.selectedIssueId
+  const note = React.useRef<HTMLTextAreaElement>(null)
+  const open = state.modal === "allow"
+  const close = () => dispatch({ type: "modal", modal: null })
   return (
-    <Modal
-      open={state.modal === "allow"}
-      onOpenChange={(o) => !o && dispatch({ type: "modal", modal: null })}
-      title="Allow this on Checkout?"
-      description="Your system doesn't change. Plumb stops flagging this on Checkout and still flags it everywhere else."
-    >
-      <Field className="flex flex-col gap-1.5">
-        <FieldLabel className={fieldLabel}>Note for your team</FieldLabel>
-        <Textarea className={textareaClass} placeholder="Seasonal promo, remove after the holiday sale" />
-        <FieldDescription className="text-caption text-muted">Optional. Shown next to the exception.</FieldDescription>
-      </Field>
+    <Modal open={open} onOpenChange={(o) => !o && close()} finalFocus={`#${REVIEW_RESULT_ID}`} title="Allow this on Checkout?" description="Keep this difference on this screen. Your design rules stay the same.">
+      {open && (
+        <Field className="flex flex-col gap-1.5">
+          <FieldLabel className={fieldLabel}>Note for your team</FieldLabel>
+          <Textarea ref={note} rows={2} className={textareaClass} />
+          <FieldDescription className="text-caption text-muted">Optional. Shown with this flag for this session.</FieldDescription>
+        </Field>
+      )}
       <div className="mt-5 flex justify-end gap-2">
-        <Button variant="ghost" onClick={() => dispatch({ type: "modal", modal: null })}>Cancel</Button>
-        <Button
-          variant="primary"
-          onClick={() => {
-            dispatch({ type: "modal", modal: null })
-            if (issueId) actions.allow(issueId)
-          }}
-        >
-          Allow on Checkout
-        </Button>
+        <Button variant="ghost" onClick={close}>Cancel</Button>
+        <Button variant="primary" onClick={() => {
+          if (issueId) actions.allow(issueId, note.current?.value ?? "")
+          close()
+        }}>Allow on Checkout</Button>
       </div>
     </Modal>
   )
@@ -41,60 +36,48 @@ export function AllowModal() {
 
 export function WrongModal() {
   const { state, dispatch } = useStore()
+  const open = state.modal === "wrong"
+  return (
+    <Modal open={open} onOpenChange={(o) => !o && dispatch({ type: "modal", modal: null })} finalFocus={`#${REVIEW_RESULT_ID}`} title="What did Plumb get wrong?" description="Dismiss this finding without changing your rules.">
+      {open && <WrongReason />}
+    </Modal>
+  )
+}
+
+function WrongReason() {
+  const { state, dispatch } = useStore()
   const actions = useIssueActions()
   const [reason, setReason] = React.useState<string | null>(null)
-  const [tried, setTried] = React.useState(false)
-  const open = state.modal === "wrong"
   const issueId = state.selectedIssueId
-  React.useEffect(() => {
-    if (open) {
-      setReason(null)
-      setTried(false)
-    }
-  }, [open])
+  const typeRule = state.rules.find((r) => r.id === "type-scale")
+  const close = () => dispatch({ type: "modal", modal: null })
 
   return (
-    <Modal open={open} onOpenChange={(o) => !o && dispatch({ type: "modal", modal: null })} title="What did Plumb get wrong?" description="Your answer helps Plumb check better next time.">
-      <Field invalid={tried && !reason} className="flex flex-col gap-2">
-        <FieldLabel className={fieldLabel}>Reason</FieldLabel>
-        <RadioGroup value={reason} onValueChange={(v) => setReason(v as string | null)} className="flex flex-col gap-1">
-          {[
-            ["system", "It's already in our system"],
-            ["misread", "Plumb misread the screen"],
-            ["other", "Something else"],
-          ].map(([v, l]) => (
-            <label key={v} className="-mx-2 flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 hover:bg-paper">
-              <Radio value={v} className="flex size-4 items-center justify-center rounded-full border border-edge bg-surface data-checked:border-ink data-checked:bg-ink">
+    <>
+      {issueId === "heading" && typeRule && (
+        <p className="mb-4 rounded-lg bg-paper p-3 leading-relaxed shadow-hairline">The check used v{CHECKOUT_EVIDENCE.headingVersion}. Your current type scale in v{typeRule.version} includes Display {CHECKOUT_EVIDENCE.heading.observed}.</p>
+      )}
+      <Field className="flex flex-col gap-2">
+        <FieldLabel className={fieldLabel}>Reason (optional)</FieldLabel>
+        <RadioGroup value={reason} onValueChange={(value) => setReason(typeof value === "string" ? value : null)} className="flex flex-col gap-1">
+          {WRONG_REASONS.map((label) => (
+            <label key={label} className="-mx-2 flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 hover:bg-paper">
+              <Radio value={label} className="grid size-4 shrink-0 place-items-center rounded-full border border-edge bg-surface data-checked:border-ink data-checked:bg-ink">
                 <RadioIndicator className="size-1.5 rounded-full bg-paper" />
               </Radio>
-              {l}
+              {label}
             </label>
           ))}
         </RadioGroup>
-        {tried && !reason && <FieldError match className="text-caption text-drift-ink">Pick a reason first.</FieldError>}
       </Field>
-
-      {reason === "system" && issueId === "heading" && (
-        <div className="mt-3 rounded-lg border border-line bg-paper/70 p-3">
-          <div className="mb-1 flex items-center gap-1.5 text-small font-medium text-muted"><SparklesIcon className="size-3.5" aria-hidden="true" /> Plumb</div>
-          <p className="leading-relaxed">You're right. This check used v13 of your type scale. Display 44 was added in v14, so the heading is on scale. I'll re-check this screen with v14.</p>
-        </div>
-      )}
-
       <div className="mt-5 flex justify-end gap-2">
-        <Button variant="ghost" onClick={() => dispatch({ type: "modal", modal: null })}>Cancel</Button>
-        <Button
-          variant="primary"
-          onClick={() => {
-            setTried(true)
-            if (!reason || !issueId) return
-            dispatch({ type: "modal", modal: null })
-            actions.wrong(issueId)
-          }}
-        >
-          Dismiss flag
-        </Button>
+        <Button variant="ghost" onClick={close}>Cancel</Button>
+        <Button variant="primary" onClick={() => {
+          if (!issueId) return
+          actions.wrong(issueId, reason ?? undefined)
+          close()
+        }}>Dismiss flag</Button>
       </div>
-    </Modal>
+    </>
   )
 }

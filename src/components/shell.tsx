@@ -1,9 +1,9 @@
 import * as React from "react"
 import { BookOpenIcon, ChevronRightIcon, HistoryIcon, InboxIcon, PanelLeftIcon, PlugIcon, SearchIcon } from "lucide-react"
-import { Button, Hint } from "@/components/ui"
+import { Badge, Button, Hint } from "@/components/ui"
 import { CommandPalette } from "@/components/command-palette"
 import { TrafficLights } from "@/components/frame"
-import { SYSTEM_NAME, screens, toolName } from "@/data"
+import { SYSTEM_NAME, screenReview, screens, toolName } from "@/data"
 import { PlumbTile, ToolTile } from "@/components/brand"
 export { PlumbMark, PlumbTile, ToolTile } from "@/components/brand"
 import { useStore, type View } from "@/store"
@@ -63,34 +63,29 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
 function useCounts() {
   const { state } = useStore()
-  const open = state.issues.filter((i) => i.status === "open").length
+  const open = screens.filter((screen) => screenReview(screen, state.issues).status === "open").length
   const offline = state.tools.filter((t) => !t.connected)
-  return { open, offline, rules: state.rules.length, version: state.systemVersion, tools: state.tools }
+  return { open, offline, rules: state.rules.length, version: state.systemVersion }
 }
 
 function Sidebar({ collapsed }: { collapsed: boolean }) {
   const { state, dispatch } = useStore()
-  const { open, offline, rules, version, tools } = useCounts()
-  const [paletteOpen, setPaletteOpen] = React.useState(false)
-  const onPalette = (o: boolean) => {
-    setPaletteOpen(o)
-    if (o && !state.guide.usedPalette) dispatch({ type: "guide", patch: { usedPalette: true } })
-  }
+  const { open, offline, rules, version } = useCounts()
+  const [paletteOpen, onPalette] = React.useState(false)
 
   const meta = (id: View) => {
     if (id === "inbox" && open > 0)
       return (
         <span className="ml-auto flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-ink px-1.5 font-mono text-micro text-paper tabular-nums">
           {open}
-          <span className="sr-only"> open {open === 1 ? "flag" : "flags"}</span>
+          <span className="sr-only"> {open === 1 ? "screen needs" : "screens need"} review</span>
         </span>
       )
     if (id === "rules") return <span className="ml-auto font-mono text-micro text-muted tabular-nums">{rules}</span>
     if (id === "history") return <span className="ml-auto font-mono text-micro text-muted">v{version}</span>
     if (id === "tools" && offline.length)
       return (
-        <span className="ml-auto flex items-center gap-1.5 font-mono text-micro text-drift-ink">
-          <span className="size-1.5 rounded-full bg-drift-ink" aria-hidden="true" />
+        <span className="ml-auto font-mono text-micro text-muted">
           {offline.length} offline
         </span>
       )
@@ -120,7 +115,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label={n.id === "inbox" && open > 0 ? `${n.label}, ${open} open ${open === 1 ? "flag" : "flags"}` : n.id === "tools" && offline.length ? `${n.label}, ${offline.length} offline` : n.label}
+                  aria-label={n.id === "inbox" && open > 0 ? `${n.label}, ${open} ${open === 1 ? "screen needs" : "screens need"} review` : n.id === "tools" && offline.length ? `${n.label}, ${offline.length} offline` : n.label}
                   aria-current={active ? "page" : undefined}
                   onClick={() => dispatch({ type: "go", view: n.id })}
                   className={railButton(active)}
@@ -131,7 +126,6 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
                       {open}
                     </span>
                   )}
-                  {n.id === "tools" && offline.length > 0 && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-drift-ink ring-2 ring-paper-2" />}
                 </Button>
               </Hint>
             )
@@ -179,22 +173,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
         })}
       </nav>
 
-      <div className="mt-auto p-3">
-        <button
-          type="button"
-          onClick={() => dispatch({ type: "go", view: "tools" })}
-          className="block w-full cursor-pointer rounded-xl bg-surface p-3 text-left shadow-panel transition-shadow hover:shadow-panel-lift"
-        >
-          <span className="flex items-center gap-2 font-medium">
-            <span className={cn("size-2 shrink-0 rounded-full", offline.length ? "bg-drift-ink" : "bg-ok")} aria-hidden="true" />
-            {offline.length ? `${offline.map((t) => t.name).join(", ")} is offline` : "All tools checking"}
-          </span>
-          <span className="mt-1 block text-caption leading-snug text-muted">
-            {offline.length ? "Its screens wait until you reconnect." : `${tools.length} tools, checked against v${version}`}
-          </span>
-        </button>
-      </div>
-      <div className="flex items-center gap-2.5 border-t border-line px-4 py-3">
+      <div className="mt-auto flex items-center gap-2.5 border-t border-line px-4 py-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface text-small font-semibold text-ink-2 shadow-hairline" aria-hidden="true">
           {ME.initial}
         </span>
@@ -219,7 +198,7 @@ function railButton(active: boolean) {
 function Toolbar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const { state, dispatch } = useStore()
   const screen = screens.find((s) => s.id === state.screenId) ?? screens[0]
-  const openOnScreen = state.issues.filter((i) => i.screenId === screen.id && i.status === "open").length
+  const outcome = screenReview(screen, state.issues)
   const review = state.view === "review"
 
   return (
@@ -248,10 +227,7 @@ function Toolbar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         )}
       </nav>
       {review && (
-        <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-surface px-2.5 text-small font-medium shadow-hairline">
-          <span className={cn("size-1.5 rounded-full", openOnScreen ? "bg-drift" : "bg-ok")} aria-hidden="true" />
-          {openOnScreen ? `${openOnScreen} open ${openOnScreen === 1 ? "flag" : "flags"}` : "Matches your system"}
-        </span>
+        <Badge tone={outcome.status === "open" ? "drift" : outcome.status === "reviewed" ? "ok" : "neutral"} dot>{outcome.label}</Badge>
       )}
       {review && (
         <span className="ml-auto flex min-w-0 items-center gap-2 text-caption text-muted">

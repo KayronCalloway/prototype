@@ -10,10 +10,10 @@ import {
 } from "@ui-sdk/react/alert-dialog"
 import { Timeline, TimelineConnector, TimelineItem, TimelineMarker, TimelineTime, TimelineTitle } from "@ui-sdk/react/timeline"
 import { toast } from "@ui-sdk/react/toast"
-import { Loader2Icon, PlugZapIcon, RotateCcwIcon } from "lucide-react"
+import { PlugZapIcon, RotateCcwIcon } from "lucide-react"
 import { Badge, Button, buttonClass, dialogBackdrop, dialogContent, Segmented } from "@/components/ui"
 import { Page, ToolTile } from "@/components/shell"
-import { SYSTEM_NAME, type Rule } from "@/data"
+import { STARTING_VERSION, SYSTEM_NAME, type Rule } from "@/data"
 import { useStore } from "@/store"
 import { cn } from "@/lib/utils"
 
@@ -29,7 +29,7 @@ export function Rules() {
   return (
     <Page
       title="Rules"
-      description={`${SYSTEM_NAME} v${state.systemVersion}. Every rule carries the reason behind it, and Plumb shares both with your AI tools so they can tell a mistake from a deliberate choice.`}
+      description={`${SYSTEM_NAME} v${state.systemVersion}. See what each rule allows and why.`}
     >
       <div className="mb-3">
         <Segmented<Cat>
@@ -51,12 +51,12 @@ export function Rules() {
             <span className="text-caption text-muted">{r.category}</span>
             <div className="min-w-0">
               <div className="flex items-center gap-2 font-medium">
-                {r.name}
-                {r.isNew && <Badge tone="ok">New</Badge>}
+                <span className="min-w-0 wrap-anywhere">{r.name}</span>
+                {r.isNew && <Badge tone="ok" dot>New</Badge>}
               </div>
-              <div className="mt-1 font-mono text-small text-muted">{r.value}</div>
+              <div className="mt-1 font-mono text-small wrap-anywhere text-muted">{r.value}</div>
             </div>
-            <p className="leading-relaxed text-ink-2">{r.why}</p>
+            <p className="min-w-0 leading-relaxed wrap-anywhere text-ink-2">{r.why}</p>
             <div className="text-right">
               <div>{r.scope}</div>
               <div className="mt-0.5 font-mono text-small text-muted">v{r.version}</div>
@@ -70,7 +70,7 @@ export function Rules() {
 
 export function History() {
   const { state, dispatch } = useStore()
-  const [selected, setSelected] = React.useState(state.versions[0]?.version)
+  const [selected, setSelected] = React.useState(state.historyVersion ?? state.systemVersion)
   const current = state.versions.find((v) => v.version === selected) ?? state.versions[0]
   const latest = state.versions[0]
   const previous = state.versions[1]
@@ -80,7 +80,7 @@ export function History() {
   }, [state.versions, selected])
 
   return (
-    <Page title="History" description={`Every change to ${SYSTEM_NAME}, newest first. If a change causes problems, revert the live version.`}>
+    <Page title="History" description={`Changes to ${SYSTEM_NAME}. You can revert rules added in this session.`}>
       <div className="grid grid-cols-[300px_minmax(0,1fr)] gap-8">
         <Timeline aria-label="Versions" className="flex flex-col">
           {state.versions.map((v, i) => {
@@ -102,9 +102,9 @@ export function History() {
                 >
                   <span className="flex w-full items-center justify-between gap-2">
                     <span className="font-mono text-small text-muted">v{v.version}</span>
-                    {i === 0 && <Badge tone="ok" dot>Live</Badge>}
+                    {i === 0 && <Badge tone="ok" dot>Current</Badge>}
                   </span>
-                  <TimelineTitle className="leading-snug font-medium">{v.summary}</TimelineTitle>
+                  <TimelineTitle className="min-w-0 max-w-full leading-snug font-medium wrap-anywhere">{v.summary}</TimelineTitle>
                   <TimelineTime className="text-caption text-muted">
                     {v.author}, {v.when.toLowerCase()}
                   </TimelineTime>
@@ -117,16 +117,16 @@ export function History() {
         {current && (
           <section aria-label={`Changes in v${current.version}`}>
             <div className="mb-3 flex min-h-8 items-center justify-between gap-4">
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-body font-medium">What changed in v{current.version}</h2>
-                <p className="text-caption text-muted">{current.summary}</p>
+                <p className="text-caption wrap-anywhere text-muted">{current.summary}</p>
               </div>
-              {latest && previous && current.version === latest.version && (
+              {latest && previous && current.version === latest.version && latest.version > STARTING_VERSION && (
                 <AlertDialog
                   onOpenChange={(open, details) => {
                     if (open || details.returnValue !== "confirm") return
                     dispatch({ type: "revert", toVersion: previous.version })
-                    toast(`Reverted to v${previous.version}`, { description: "Claude and Lovable have the previous rules again." })
+                    toast(`Reverted to v${previous.version}`, { description: "The previous rules are active in this session." })
                   }}
                 >
                   <AlertDialogTrigger className={buttonClass("secondary", "sm")}>
@@ -136,14 +136,14 @@ export function History() {
                   <AlertDialogContent initialFocus="content" className={cn(dialogContent, "max-w-md p-6")}>
                     <AlertDialogTitle className="font-display text-[18px] font-bold tracking-[-0.01em]">Revert to v{previous.version}?</AlertDialogTitle>
                     <AlertDialogDescription className="mt-1.5 leading-relaxed text-muted">
-                      "{latest.summary}" will be removed from your system, and connected tools will get v{previous.version} again. Flags it resolved will reopen.
+                      Restore v{previous.version} in this session. Only flags resolved by rules removed from v{latest.version} reopen. No tools are notified.
                     </AlertDialogDescription>
                     <div className="mt-6 flex justify-end gap-2">
                       <AlertDialogClose className={buttonClass("ghost")}>Cancel</AlertDialogClose>
                       <AlertDialogClose
                         value="confirm"
-                        data-agent-confirm={`Reverts ${SYSTEM_NAME} from v${latest.version} to v${previous.version} for every connected tool`}
-                        className={buttonClass("danger")}
+                        data-agent-confirm={`revert ${SYSTEM_NAME} from v${latest.version} to v${previous.version} in this session`}
+                        className={buttonClass("primary")}
                       >
                         Revert system
                       </AlertDialogClose>
@@ -176,7 +176,7 @@ export function History() {
 export function Tools() {
   const { state, dispatch } = useStore()
   return (
-    <Page title="Tools" description="Plumb checks every screen these tools produce, and keeps your rules in each one." width="max-w-[760px]">
+    <Page title="Tools" description="Sample tool connections. No data is sent." width="max-w-[760px]">
       <div className="overflow-hidden rounded-xl bg-surface shadow-panel">
         {state.tools.map((t, idx) => (
           <div key={t.id} className={cn("flex min-h-[68px] items-center gap-4 px-4 py-3", idx > 0 && "border-t border-line")}>
@@ -184,7 +184,7 @@ export function Tools() {
             <div className="min-w-0 flex-1">
               <div className="text-body font-medium">{t.name}</div>
               <div className="text-caption text-muted">
-                {t.connected ? `Last check ${t.lastSync === "Just now" ? "just now" : t.lastSync}` : `Offline for ${t.lastSync.replace(" ago", "")}. Screens from ${t.name} aren't being checked.`}
+                {t.connected ? "Available in this session" : "Unavailable in this session"}
               </div>
             </div>
             {t.connected ? (
@@ -195,19 +195,12 @@ export function Tools() {
               <Button
                 variant="primary"
                 size="sm"
-                pendingAnnouncement="Reconnecting"
-                onClick={() =>
-                  new Promise<void>((resolve) =>
-                    setTimeout(() => {
-                      dispatch({ type: "setTool", id: t.id, connected: true })
-                      toast(`${t.name} reconnected`, { description: "Plumb is checking Onboarding and sending your latest rules." })
-                      resolve()
-                    }, 1200)
-                  )
-                }
+                onClick={() => {
+                  dispatch({ type: "setTool", id: t.id, connected: true })
+                  toast(`${t.name} reconnected`, { description: "Sample connection updated. No screen was checked." })
+                }}
               >
-                <PlugZapIcon className="in-data-pending:hidden" />
-                <Loader2Icon className="hidden animate-spin in-data-pending:block" />
+                <PlugZapIcon aria-hidden="true" />
                 Reconnect {t.name}
               </Button>
             )}
