@@ -69,12 +69,12 @@ export function Review() {
                 aria-label="Flags on this screen"
                 value={selected?.id ?? null}
                 onValueChange={(value) => typeof value === "string" && flushSync(() => dispatch({ type: "select", issueId: value }))}
-                className="mx-2 my-2 flex flex-col gap-0.5 p-0.5 focus-visible:outline-offset-0"
+                className="mx-2 my-1.5 flex flex-col gap-0.5 p-0.5 focus-visible:outline-offset-0"
               >
                 {issues.map((issue, index) => (
                   <ListboxItem key={issue.id} value={issue.id} className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 data-highlighted:bg-paper/70 data-selected:bg-paper data-selected:shadow-hairline">
                     <span aria-hidden="true" className={cn("grid size-5 shrink-0 place-items-center rounded-full font-mono text-micro tabular-nums", issue.status === "open" ? "bg-ink text-paper" : "bg-paper-2 text-muted")}>{index + 1}</span>
-                    <span className={cn("min-w-0 flex-1 leading-snug", issue.id === selected?.id && "font-medium")}>{issue.title}</span>
+                    <span className={cn("min-w-0 flex-1 leading-snug", issue.id === selected?.id && "font-medium")}>{issue.reviewCopy?.label ?? issue.title}</span>
                     {issue.status !== "open" && <Badge tone={issue.status === "fixed" || issue.status === "promoted" ? "ok" : "neutral"} dot>{STATUS[issue.status]}</Badge>}
                   </ListboxItem>
                 ))}
@@ -181,22 +181,16 @@ function Detail({ issue }: { issue: Issue }) {
   const rule = state.rules.find((r) => r.id === issue.ruleId)
   const stale = issue.expected === "heading" && rule && rule.version > CHECKOUT_EVIDENCE.headingVersion
   return (
-    <section aria-label={`${issue.title}, details`} className="border-t border-line px-5 pt-4 pb-5">
+    <section aria-label={`${issue.title}, details`} className="border-t border-line px-5 pt-3.5 pb-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className={issue.status === "open" ? "kicker" : "section-label"}>{issue.status === "open" ? "Drift finding" : STATUS[issue.status]}</span>
         <span className="text-caption text-muted">{CONFIDENCE[issue.confidence]} confidence</span>
       </div>
-      <h2 className="mt-1 font-display text-title leading-snug font-bold tracking-tight">{issue.title}</h2>
-      <p className="mt-0.5 text-muted">{issue.found}</p>
-      {stale && <p className="mt-2 text-ui font-medium">Current scale: v{rule.version} includes Display {CHECKOUT_EVIDENCE.heading.observed}.</p>}
-      {issue.note && (
-        <div className="mt-3 border-l-2 border-line-strong pl-3">
-          <p className="section-label">{issue.status === "wrong" ? "Dismissal reason" : "Exception note"}</p>
-          <p className="mt-0.5 wrap-anywhere whitespace-pre-wrap">{issue.note}</p>
-        </div>
-      )}
-      <div className="mt-4 rounded-lg bg-paper/60 p-3.5 shadow-hairline"><Comparison issue={issue} /></div>
+      <h2 className="mt-1 font-display text-title leading-snug font-bold tracking-tight">{issue.reviewCopy?.headline ?? issue.title}</h2>
+      {!issue.reviewCopy && <p className="mt-0.5 text-muted">{issue.found}</p>}
+      <div className="mt-3 rounded-lg bg-paper/60 p-3.5 shadow-hairline"><Comparison issue={issue} /></div>
       <p className="mt-3 text-ui leading-relaxed text-ink-2">{issue.why}</p>
+      {stale && <p className="mt-1.5 text-ui font-medium">Current scale: v{rule.version} includes Display {CHECKOUT_EVIDENCE.heading.observed}.</p>}
 
       {rule && (
         <p className="mt-1.5 text-caption text-muted">
@@ -204,7 +198,12 @@ function Detail({ issue }: { issue: Issue }) {
           {` · v${rule.version}`}
         </p>
       )}
-
+      {issue.note && (
+        <div className="mt-3 border-l-2 border-line-strong pl-3">
+          <p className="section-label">{issue.status === "wrong" ? "Dismissal reason" : "Exception note"}</p>
+          <p className="mt-0.5 wrap-anywhere whitespace-pre-wrap">{issue.note}</p>
+        </div>
+      )}
     </section>
   )
 }
@@ -268,7 +267,7 @@ function DecisionBar({ issue, number, screen, onNext, onFocusInspector }: { issu
     <section aria-label={decision} className={cn(bar, "flex items-center gap-4 max-md:flex-wrap max-md:gap-2")}>
       <div className="w-36 shrink-0 max-md:flex max-md:w-full max-md:items-baseline max-md:gap-2">
         <div className="section-label shrink-0">Flag {String(number).padStart(2, "0")}</div>
-        <p className="mt-0.5 text-caption leading-snug font-medium text-ink-2 max-md:mt-0">{issue.title}</p>
+        <p className="mt-0.5 text-caption leading-snug font-medium text-ink-2 max-md:mt-0">{issue.reviewCopy?.decisionLabel ?? issue.reviewCopy?.label ?? issue.title}</p>
       </div>
       <div className="grid min-w-0 flex-1 grid-cols-3 gap-2.5 max-md:w-full max-md:flex-auto max-md:gap-1.5">
         {choices.map(({ id, label, description, run }) => (

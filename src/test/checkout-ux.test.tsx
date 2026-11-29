@@ -94,6 +94,44 @@ test("a hidden walkthrough resumes without re-opening the introduction", () => {
   expect(screen.getByRole("region", { name: "Walkthrough" })).toBeTruthy()
 })
 
+const readings = [
+  { n: 1, label: "Pay button shape", headline: "Pay uses pill corners", decision: "Pay shape", rule: "8px corners", found: "999px · pill", why: "Matching corners make controls feel related." },
+  { n: 2, label: "Button color", headline: "Two buttons use an unlisted blue", decision: "Button color", rule: "Brand 600 · #404DD1", found: "#1A6FE3", why: "A shared primary color makes the next step recognizable across screens." },
+  { n: 3, label: "Two primary buttons", headline: "Two buttons are primary", decision: "Two primary buttons", rule: "One primary action", found: "Two primary actions", why: "One primary button makes the next step clear." },
+  { n: 4, label: "Heading size", headline: "Checkout heading is 44px", decision: "Heading size", rule: "40px in v13", found: "44px on Checkout", why: "The v13 check used a type scale without 44px." },
+]
+
+test("the flag list presents four short labels in pin order", () => {
+  render(<App initialView="review" />)
+  const flags = within(main().getByRole("listbox", { name: "Flags on this screen" }))
+  expect(readings.map(({ label }) => flags.queryByRole("option", { name: label }))).toEqual(options())
+})
+
+test.each(readings)("the evidence leads the explanation for $label", ({ n, label, headline, rule, found, why }) => {
+  render(<App initialView="review" />)
+  flag(n)
+  expect(main().getByRole("option", { name: label, selected: true })).toBeTruthy()
+  const detail = within(main().getByRole("region", { name: /, details$/ }))
+  expect(main().getAllByText(headline, { exact: true })).toEqual([detail.getByRole("heading", { name: headline })])
+  const expected = detail.getByText(rule, { exact: true })
+  const original = detail.getByText(found, { exact: true })
+  const reason = detail.getByText(why, { exact: true })
+  for (const evidence of [expected, original]) {
+    expect(evidence.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  }
+  if (n === 4) expect(detail.getByText("Current scale: v14 includes Display 44.", { exact: true })).toBeTruthy()
+})
+
+test.each(readings)("the decision for flag $n keeps its short label on the comparison tab", ({ n, decision, headline }) => {
+  render(<App initialView="review" />)
+  flag(n)
+  fireEvent.click(screen.getByRole("tab", { name: "What Plumb compared" }))
+  const bar = within(main().getByRole("region", { name: new RegExp(`^Decision for flag ${n}:`) }))
+  expect(bar.queryByText(decision, { exact: true })).not.toBeNull()
+  expect(bar.getByText(`Flag ${String(n).padStart(2, "0")}`, { exact: true })).toBeTruthy()
+  expect(bar.queryByText(headline, { exact: true })).toBeNull()
+})
+
 test("a shape fix changes Pay alone and stays selected until Next", () => {
   render(<App initialView="review" />)
   // Use the actual rendered Checkout elements, not the explanatory samples.

@@ -21,13 +21,13 @@ test("an agent can find every control on the review screen and resolve a flag", 
   const result = await act(() =>
     agent.act({
       steps: [
-        { ref: "Flags on this screen", action: "setValue", args: ["Color isn't in your palette"] },
+        { ref: "Flags on this screen", action: "setValue", args: ["Button color"] },
         { ref: "Fix to match", action: "press" },
       ],
     })
   )
   expect(result.ok, result.error?.message).toBe(true)
-  expect(screen.getByRole("option", { name: /Color isn't in your palette/ }).textContent).toContain("Preview fixed")
+  expect(screen.getByRole("option", { name: /Button color/ }).textContent).toContain("Preview fixed")
 })
 
 test("publishing a rule needs a person's approval", async () => {

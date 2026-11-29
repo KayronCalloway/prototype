@@ -15,6 +15,7 @@ export interface Issue {
   id: string
   screenId: string
   title: string
+  reviewCopy?: { label: string; headline: string; decisionLabel?: string }
   ruleId: string
   ruleText: string
   found: string
@@ -120,10 +121,11 @@ export const initialIssues: Issue[] = [
     id: "pill",
     screenId: "checkout",
     title: "Pill-shaped primary button",
+    reviewCopy: { label: "Pay button shape", headline: "Pay uses pill corners", decisionLabel: "Pay shape" },
     ruleId: "shape-radius",
     ruleText: `Buttons use an ${CHECKOUT_EVIDENCE.radius.standard}px corner radius`,
     found: `Pay uses pill corners (${CHECKOUT_EVIDENCE.radius.observed}px).`,
-    why: "Matching corners make controls feel related. This flag is about Pay, not Apply coupon.",
+    why: "Matching corners make controls feel related.",
     confidence: "high",
     pin: { x: 95, y: 83 },
     status: "open",
@@ -133,6 +135,7 @@ export const initialIssues: Issue[] = [
     id: "blue",
     screenId: "checkout",
     title: "Color isn't in your palette",
+    reviewCopy: { label: "Button color", headline: "Two buttons use an unlisted blue" },
     ruleId: "color-primary",
     ruleText: "Primary actions use Brand 600 (#404DD1)",
     found: "Two buttons use #1A6FE3, which isn't in the palette",
@@ -146,10 +149,11 @@ export const initialIssues: Issue[] = [
     id: "primary",
     screenId: "checkout",
     title: "Second primary button",
+    reviewCopy: { label: "Two primary buttons", headline: "Two buttons are primary" },
     ruleId: "comp-one-primary",
     ruleText: "One primary button per view",
     found: "“Apply coupon” and “Pay” are both primary",
-    why: "Apply coupon competes with Pay. One primary action makes the next step clear.",
+    why: "One primary button makes the next step clear.",
     confidence: "medium",
     pin: { x: 39.5, y: 57 },
     status: "open",
@@ -159,10 +163,11 @@ export const initialIssues: Issue[] = [
     id: "heading",
     screenId: "checkout",
     title: "Heading size is off the type scale",
+    reviewCopy: { label: "Heading size", headline: `Checkout heading is ${CHECKOUT_EVIDENCE.heading.observed}px` },
     ruleId: "type-scale",
     ruleText: "Headings use the type scale (24, 32, 40)",
     found: `“Checkout” is set at ${CHECKOUT_EVIDENCE.heading.observed}px.`,
-    why: `v${CHECKOUT_EVIDENCE.headingVersion} did not include Display ${CHECKOUT_EVIDENCE.heading.observed}. The nearest size in that version was ${CHECKOUT_EVIDENCE.heading.standard}px.`,
+    why: `The v${CHECKOUT_EVIDENCE.headingVersion} check used a type scale without ${CHECKOUT_EVIDENCE.heading.observed}px.`,
     confidence: "low",
     pin: { x: 49, y: 9 },
     status: "open",
