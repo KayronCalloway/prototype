@@ -111,6 +111,7 @@ export function Modal({
   description,
   children,
   className,
+  finalFocus,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -118,11 +119,12 @@ export function Modal({
   description?: string
   children: React.ReactNode
   className?: string
+  finalFocus?: React.ComponentProps<typeof DialogContent>["finalFocus"]
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop className={dialogBackdrop} />
-      <DialogContent initialFocus="content" className={cn(dialogContent, "max-w-md p-6", className)}>
+      <DialogContent initialFocus="content" finalFocus={finalFocus} className={cn(dialogContent, "max-w-md p-6", className)}>
         <div className="mb-5 pr-8">
           <DialogTitle className="font-display text-[18px] leading-snug font-bold tracking-[-0.01em]">{title}</DialogTitle>
           {description && <DialogDescription className="mt-1.5 text-ui leading-relaxed text-muted">{description}</DialogDescription>}

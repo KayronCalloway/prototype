@@ -15,6 +15,7 @@ export interface Issue {
   id: string
   screenId: string
   title: string
+  reviewCopy?: { label: string; headline: string; decisionLabel?: string }
   ruleId: string
   ruleText: string
   found: string
@@ -22,6 +23,7 @@ export interface Issue {
   confidence: Confidence
   pin: { x: number; y: number } // percent position on the screen preview
   status: IssueStatus
+  note?: string
   expected: "radius" | "color" | "primary" | "heading"
 }
 
@@ -46,6 +48,7 @@ export interface Rule {
   version: number
   author: string
   isNew?: boolean
+  sourceIssueId?: string
 }
 
 export type RuleScope = "checkout" | "everywhere"
@@ -69,6 +72,15 @@ export interface Version {
 }
 
 export const SYSTEM_NAME = "Acme Commerce"
+export const STARTING_VERSION = 14
+export const CHECKOUT_EVIDENCE = {
+  version: 14,
+  headingVersion: 13,
+  radius: { standard: 8, observed: 999 },
+  heading: { standard: 40, observed: 44 },
+}
+
+export const WRONG_REASONS = ["It's already in our system", "Plumb misread the screen", "Something else"]
 
 export const initialTools: Tool[] = [
   { id: "claude", name: "Claude", connected: true, lastSync: "2 min ago" },
@@ -84,15 +96,36 @@ export const screens: Screen[] = [
   { id: "onboarding", name: "Onboarding", file: "client/Onboarding.jsx", tool: "replit", author: "Priya", receivedAgo: "yesterday", elementsChecked: 0, state: "error" },
 ]
 
+export function screenReview(screen: Screen, issues: Issue[]) {
+  const flags = issues.filter((issue) => issue.screenId === screen.id)
+  const open = flags.filter((issue) => issue.status === "open").length
+  const exceptions = flags.filter((issue) => issue.status === "allowed").length
+  const status = screen.elementsChecked === 0 ? "unchecked"
+    : screen.state === "clean" ? "match"
+    : screen.id !== "checkout" ? "sample"
+    : open > 0 ? "open"
+    : exceptions > 0 ? "exceptions" : "reviewed"
+  const label = {
+    unchecked: "Not checked",
+    match: "Matches system",
+    sample: "Sample only",
+    open: `${open} open ${open === 1 ? "flag" : "flags"}`,
+    exceptions: "Reviewed with exceptions",
+    reviewed: "Review complete",
+  }[status]
+  return { open, status, label }
+}
+
 export const initialIssues: Issue[] = [
   {
     id: "pill",
     screenId: "checkout",
     title: "Pill-shaped primary button",
+    reviewCopy: { label: "Pay button shape", headline: "Pay uses pill corners", decisionLabel: "Pay shape" },
     ruleId: "shape-radius",
-    ruleText: "Buttons use an 8px corner radius",
-    found: "Pay button uses a full pill radius (999px)",
-    why: "Your system says buttons use 8px corners so they read as one family. This one is a full pill, and it doesn't match any other button on the screen.",
+    ruleText: `Buttons use an ${CHECKOUT_EVIDENCE.radius.standard}px corner radius`,
+    found: `Pay uses pill corners (${CHECKOUT_EVIDENCE.radius.observed}px).`,
+    why: "Matching corners make controls feel related.",
     confidence: "high",
     pin: { x: 95, y: 83 },
     status: "open",
@@ -102,10 +135,11 @@ export const initialIssues: Issue[] = [
     id: "blue",
     screenId: "checkout",
     title: "Color isn't in your palette",
+    reviewCopy: { label: "Button color", headline: "Two buttons use an unlisted blue" },
     ruleId: "color-primary",
     ruleText: "Primary actions use Brand 600 (#404DD1)",
     found: "Two buttons use #1A6FE3, which isn't in the palette",
-    why: "The nearest palette color is Brand 600. #1A6FE3 looks like a framework default, which usually means the tool didn't read your tokens.",
+    why: "A shared primary color makes the next step recognizable across screens.",
     confidence: "high",
     pin: { x: 5, y: 83 },
     status: "open",
@@ -115,10 +149,11 @@ export const initialIssues: Issue[] = [
     id: "primary",
     screenId: "checkout",
     title: "Second primary button",
+    reviewCopy: { label: "Two primary buttons", headline: "Two buttons are primary" },
     ruleId: "comp-one-primary",
     ruleText: "One primary button per view",
     found: "“Apply coupon” and “Pay” are both primary",
-    why: "Two primary buttons compete for attention. Your rule keeps one clear next step per view. “Apply coupon” is usually a secondary action.",
+    why: "One primary button makes the next step clear.",
     confidence: "medium",
     pin: { x: 39.5, y: 57 },
     status: "open",
@@ -128,10 +163,11 @@ export const initialIssues: Issue[] = [
     id: "heading",
     screenId: "checkout",
     title: "Heading size is off the type scale",
+    reviewCopy: { label: "Heading size", headline: `Checkout heading is ${CHECKOUT_EVIDENCE.heading.observed}px` },
     ruleId: "type-scale",
     ruleText: "Headings use the type scale (24, 32, 40)",
-    found: "“Checkout” is set at 44px",
-    why: "44px isn't on the scale this check used. The nearest step is 40px. Confidence is low because the scale was edited recently.",
+    found: `“Checkout” is set at ${CHECKOUT_EVIDENCE.heading.observed}px.`,
+    why: `The v${CHECKOUT_EVIDENCE.headingVersion} check used a type scale without ${CHECKOUT_EVIDENCE.heading.observed}px.`,
     confidence: "low",
     pin: { x: 49, y: 9 },
     status: "open",
@@ -214,7 +250,7 @@ export function ruleDiff(proposal: RuleProposal, scope: RuleScope, why: string):
 
 export const initialVersions: Version[] = [
   {
-    version: 14,
+    version: STARTING_VERSION,
     summary: "Added Display 44 to the type scale",
     author: "Amber",
     when: "6 days ago",

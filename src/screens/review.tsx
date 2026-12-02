@@ -3,466 +3,281 @@ import { flushSync } from "react-dom"
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable"
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox"
-import { ArrowRightIcon, CheckIcon, CircleAlertIcon, FileCodeIcon, FlagIcon, LayersIcon, MinusIcon, RotateCcwIcon, ScanSearchIcon, WandSparklesIcon, WrenchIcon } from "lucide-react"
-import { Badge, Button, Hint } from "@/components/ui"
+import { ArrowRightIcon, FlagIcon, HistoryIcon, RotateCcwIcon } from "lucide-react"
+import { Badge, Button } from "@/components/ui"
 import { CheckoutMock } from "@/components/checkout-mock"
-import { SYSTEM_NAME, getRuleProposal, screens, toolName, type Confidence as ConfidenceLevel, type Issue, type Screen } from "@/data"
-import { useIssueActions } from "@/actions"
+import { CHECKOUT_EVIDENCE, SYSTEM_NAME, screenReview, screens, type Issue, type Screen } from "@/data"
+import { REVIEW_RESULT_ID, useIssueActions } from "@/actions"
 import { useStore } from "@/store"
 import { cn } from "@/lib/utils"
 import { AllowModal, WrongModal } from "@/screens/review-modals"
 
-export const STATUS: Record<Issue["status"], { label: string; tone: "neutral" | "ok" }> = {
-  open: { label: "Open", tone: "neutral" },
-  fixed: { label: "Fix sent", tone: "ok" },
-  allowed: { label: "Allowed here", tone: "ok" },
-  promoted: { label: "Now a rule", tone: "ok" },
-  wrong: { label: "Dismissed", tone: "neutral" },
-}
+const STATUS = {
+  open: "Open",
+  fixed: "Preview fixed",
+  allowed: "Allowed here",
+  promoted: "Now a rule",
+  wrong: "Dismissed",
+} satisfies Record<Issue["status"], string>
 
-const LEVEL = { high: "High", medium: "Medium", low: "Low" } as const
-
-export function ConfidenceMeter({ level, suffix }: { level: ConfidenceLevel; suffix?: string }) {
-  const bars = { high: 3, medium: 2, low: 1 }[level]
-  return (
-    <span className="inline-flex items-center gap-1.5 text-small text-muted">
-      <span className="flex items-end gap-[2px]" aria-hidden="true">
-        {[0, 1, 2].map((i) => (
-          <span key={i} className={cn("w-[3px] rounded-[1px]", i < bars ? "bg-ink-2" : "bg-line-strong")} style={{ height: 5 + i * 3 }} />
-        ))}
-      </span>
-      {LEVEL[level]}
-      {suffix}
-    </span>
-  )
-}
-
-/** Counts up every time a flag on this screen changes state, so the canvas can show Plumb re-checking it. */
-function useCheckRun(issues: Issue[]) {
-  const signature = issues.map((i) => i.status).join(",")
-  const [run, setRun] = React.useState(1)
-  // Compared with the last signature, not a "first run" flag, so React's double-run of effects in development doesn't count as a change.
-  const last = React.useRef(signature)
-  React.useEffect(() => {
-    if (last.current === signature) return
-    last.current = signature
-    setRun((r) => r + 1)
-  }, [signature])
-  return run
-}
+const CONFIDENCE = { high: "High", medium: "Medium", low: "Low" }
 
 export function Review() {
   const { state, dispatch } = useStore()
   const screen = screens.find((s) => s.id === state.screenId) ?? screens[0]
   const issues = state.issues.filter((i) => i.screenId === screen.id)
   const selected = issues.find((i) => i.id === state.selectedIssueId) ?? null
-  const openCount = issues.filter((i) => i.status === "open").length
-  const run = useCheckRun(issues)
+  const [tab, setTab] = React.useState<string | null>("flags")
+  const list = React.useRef<HTMLDivElement>(null)
+  const contextTab = React.useRef<HTMLButtonElement>(null)
+  const focusInspector = React.useCallback(() => (tab === "context" ? contextTab.current : list.current)?.focus(), [tab])
+  const openList = (issueId: string) => {
+    flushSync(() => {
+      setTab("flags")
+      dispatch({ type: "select", issueId })
+    })
+  }
+
+  React.useEffect(() => {
+    if (document.activeElement === document.body) list.current?.focus()
+  }, [])
 
   return (
     <div className="flex h-full flex-col">
       <h1 className="sr-only">Review {screen.name}</h1>
       <Resizable className="min-h-0 flex-1">
         <ResizablePanel minSize={40} className="relative flex flex-col canvas-grid">
+          <div className="absolute top-4 left-5 z-10 section-label">Checkout preview</div>
           <FitToCanvas>
-            <CheckoutMock issues={state.issues} selectedId={state.selectedIssueId} onPin={(id) => dispatch({ type: "select", issueId: id })} />
-            <Sweep key={run} />
+            <CheckoutMock issues={issues} selectedId={selected?.id ?? null} onPin={openList} />
           </FitToCanvas>
-          <CheckChip key={run} label={run === 1 ? `Checking ${screen.elementsChecked} elements` : `Re-checking against v${state.systemVersion}`} />
         </ResizablePanel>
-
         <ResizableHandle
           aria-label="Resize inspector"
-          className="relative w-px bg-line outline-none after:absolute after:inset-y-0 after:-left-1 after:w-2 after:content-[''] data-dragging:bg-ink data-hovering:bg-edge"
+          className="relative w-px bg-line after:absolute after:inset-y-0 after:-left-1 after:w-2 after:content-[''] focus-visible:z-10 focus-visible:bg-ink data-dragging:bg-ink data-hovering:bg-edge"
         />
-
-        <ResizablePanel defaultSize={38} minSize={32} maxSize={50} className="flex flex-col bg-surface">
-          <Tabs defaultValue="flags" className="flex min-h-0 flex-1 flex-col">
-            <TabsList aria-label="Inspector" className="relative flex h-10 shrink-0 items-stretch gap-6 border-b border-line px-5">
-              <TabsTab value="flags" className="flex cursor-pointer items-center gap-1.5 text-ui font-medium text-muted outline-none hover:text-ink data-selected:text-ink">
-                Flags
-                <span className={cn("rounded-full px-1.5 font-mono text-micro tabular-nums", openCount ? "bg-ink text-paper" : "bg-paper-2 text-muted")}>{openCount}</span>
-              </TabsTab>
-              <TabsTab value="context" className="flex cursor-pointer items-center text-ui font-medium text-muted outline-none hover:text-ink data-selected:text-ink">
-                What Plumb compared
-              </TabsTab>
-              <TabsIndicator className="absolute bottom-[-1px] left-(--active-tab-left) h-0.5 w-(--active-tab-width) rounded-full bg-ink transition-[left,width] duration-200" />
+        <ResizablePanel defaultSize={40} minSize={32} maxSize={50} className="flex flex-col bg-surface">
+          <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
+            <TabsList aria-label="Inspector" className="relative flex h-11 shrink-0 items-stretch gap-6 border-b border-line px-5">
+              <TabsTab value="flags" className="cursor-pointer px-0.5 font-medium text-muted hover:text-ink data-selected:text-ink">Flags</TabsTab>
+              <TabsTab ref={contextTab} value="context" className="cursor-pointer px-0.5 font-medium text-muted hover:text-ink data-selected:text-ink">What Plumb compared</TabsTab>
+              <TabsIndicator className="absolute bottom-[-1px] left-(--active-tab-left) h-0.5 w-(--active-tab-width) bg-ink motion-safe:transition-[left,width] motion-safe:duration-150" />
             </TabsList>
-
-            <TabsPanel value="flags" className="min-h-0 flex-1 overflow-y-auto outline-none">
-              {openCount === 0 && (
-                <div className="mx-3 mt-3 flex items-start gap-3 rounded-lg bg-ok-soft px-4 py-3 text-ok">
-                  <CheckIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                  <div>
-                    <div className="font-medium">{screen.name} matches your system</div>
-                    <div className="text-caption">
-                      Every flag is resolved against {SYSTEM_NAME} v{state.systemVersion}.
-                    </div>
-                  </div>
-                </div>
-              )}
+            <TabsPanel value="flags" className="min-h-0 flex-1 overflow-y-auto">
               <Listbox
+                ref={list}
                 aria-label="Flags on this screen"
-                value={state.selectedIssueId}
-                onValueChange={(v) => v && flushSync(() => dispatch({ type: "select", issueId: v as string }))}
-                className="flex flex-col gap-px p-1.5 outline-none"
+                value={selected?.id ?? null}
+                onValueChange={(value) => typeof value === "string" && flushSync(() => dispatch({ type: "select", issueId: value }))}
+                className="mx-2 my-1.5 flex flex-col gap-0.5 p-0.5 focus-visible:outline-offset-0"
               >
-                {issues.map((issue, idx) => (
-                  <ListboxItem
-                    key={issue.id}
-                    value={issue.id}
-                    className="flex h-8 cursor-pointer items-center gap-3 rounded-lg px-2.5 outline-none data-highlighted:bg-paper/70 data-selected:bg-paper data-selected:shadow-[inset_0_0_0_1px_var(--line-strong)]"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        "flex size-5 shrink-0 items-center justify-center rounded-full font-mono text-micro font-medium tabular-nums",
-                        issue.status === "open" ? "bg-ink text-paper" : "bg-paper-2 text-muted"
-                      )}
-                    >
-                      {idx + 1}
-                    </span>
-                    <span className={cn("min-w-0 flex-1 truncate", issue.status !== "open" && "text-muted")}>{issue.title}</span>
-                    {issue.status === "open" ? (
-                      <span aria-hidden="true">
-                        <ConfidenceMeter level={issue.confidence} />
-                      </span>
-                    ) : (
-                      <>
-                        <span className="sr-only">, </span>
-                        <Badge tone={STATUS[issue.status].tone}>{STATUS[issue.status].label}</Badge>
-                      </>
-                    )}
+                {issues.map((issue, index) => (
+                  <ListboxItem key={issue.id} value={issue.id} className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 data-highlighted:bg-paper/70 data-selected:bg-paper data-selected:shadow-hairline">
+                    <span aria-hidden="true" className={cn("grid size-5 shrink-0 place-items-center rounded-full font-mono text-micro tabular-nums", issue.status === "open" ? "bg-ink text-paper" : "bg-paper-2 text-muted")}>{index + 1}</span>
+                    <span className={cn("min-w-0 flex-1 leading-snug", issue.id === selected?.id && "font-medium")}>{issue.reviewCopy?.label ?? issue.title}</span>
+                    {issue.status !== "open" && <Badge tone={issue.status === "fixed" || issue.status === "promoted" ? "ok" : "neutral"} dot>{STATUS[issue.status]}</Badge>}
                   </ListboxItem>
                 ))}
               </Listbox>
-              {selected && <Detail issue={selected} screen={screen} />}
+              {selected && <Detail issue={selected} />}
             </TabsPanel>
-
-            <TabsPanel value="context" className="min-h-0 flex-1 overflow-y-auto px-5 py-5 outline-none">
-              <h2 className="section-label">Inputs to this check</h2>
-              <p className="mt-1.5 mb-4 text-muted">Plumb compares the screen against your rules, element by element.</p>
-              <dl className="divide-y divide-line rounded-lg bg-surface shadow-panel">
-                <Ctx icon={LayersIcon} label="Your rules" value={`${SYSTEM_NAME} v${state.systemVersion}, ${state.rules.length} rules`} />
-                <Ctx icon={FileCodeIcon} label="This screen" value={screen.file} mono />
-                <Ctx icon={ScanSearchIcon} label="Checked" value={`${screen.elementsChecked} elements for color, shape, type and components`} />
+            <TabsPanel value="context" className="min-h-0 flex-1 overflow-y-auto p-5">
+              <h2 className="font-display text-title font-bold tracking-tight">Inputs to the check</h2>
+              <dl className="mt-3 divide-y divide-line rounded-lg bg-paper/60 px-3.5 shadow-hairline">
+                {[
+                  ["Rules used", `${SYSTEM_NAME} v${CHECKOUT_EVIDENCE.version}. The heading finding used v${CHECKOUT_EVIDENCE.headingVersion}.`],
+                  ["Screen file", screen.file],
+                  ["Checked", `${screen.elementsChecked} elements for color, shape, type and components`],
+                ].map(([label, value]) => (
+                  <div className="grid grid-cols-[96px_1fr] gap-2 py-3" key={label}>
+                    <dt className="text-muted">{label}</dt>
+                    <dd className="min-w-0 break-words">{value}</dd>
+                  </div>
+                ))}
               </dl>
-              <p className="mt-3 text-caption text-muted">Copy and images on this screen aren't checked yet.</p>
+              <p className="mt-3 text-caption text-muted">Copy and images weren't checked. This is a saved sample, not a live scan.</p>
             </TabsPanel>
           </Tabs>
         </ResizablePanel>
       </Resizable>
-
-      <DecisionBar issue={selected} index={selected ? issues.indexOf(selected) : -1} screen={screen} />
-      <StatusBar screen={screen} openCount={openCount} />
-
+      <DecisionBar issue={selected} number={selected ? issues.indexOf(selected) + 1 : 0} screen={screen} onFocusInspector={focusInspector} onNext={(id) => { openList(id); list.current?.focus() }} />
       <AllowModal />
       <WrongModal />
     </div>
   )
 }
 
-/**
- * Shows the screen at its real width (420px) and scales it down, never up, so the whole screen
- * fits the canvas at any window size. The zoom level sits in the corner, the way a design tool shows it.
- */
+/** Keep the sample at 420px when it fits, and show the scale when it doesn't. */
 function FitToCanvas({ children }: { children: React.ReactNode }) {
   const outer = React.useRef<HTMLDivElement>(null)
   const inner = React.useRef<HTMLDivElement>(null)
   const [fit, setFit] = React.useState({ scale: 1, w: 0, h: 0 })
-
   React.useLayoutEffect(() => {
     const o = outer.current
     const i = inner.current
     if (!o || !i) return
     const measure = () => {
-      const pad = 44
       const w = i.offsetWidth
       const h = i.offsetHeight
-      const scale = Math.min(1, (o.clientWidth - pad * 2) / w, (o.clientHeight - pad * 2) / h)
-      setFit({ scale: Math.max(0.4, scale), w, h })
+      if (!w || !h) return
+      const scale = Math.min(1, (o.clientWidth - 64) / w, (o.clientHeight - 72) / h)
+      setFit({ scale: Math.max(0.3, scale), w, h })
     }
-    const ro = new ResizeObserver(measure)
-    ro.observe(o)
-    ro.observe(i)
+    const observer = new ResizeObserver(measure)
+    observer.observe(o)
+    observer.observe(i)
     measure()
-    return () => ro.disconnect()
+    return () => observer.disconnect()
   }, [])
-
   return (
     <div ref={outer} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
       <div className="relative shrink-0" style={fit.w ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : undefined}>
-        <div ref={inner} className="absolute top-0 left-0 w-[420px] origin-top-left" style={{ transform: `scale(${fit.scale})` }}>
-          {children}
-        </div>
+        <div ref={inner} className="absolute top-0 left-0 w-[420px] origin-top-left" style={{ transform: `scale(${fit.scale})` }}>{children}</div>
       </div>
-      <span className="absolute right-3 bottom-3 flex h-6 items-center rounded-md bg-surface/90 px-2 font-mono text-micro text-muted shadow-panel tabular-nums">
-        {fit.scale < 1 ? `Fit, ${Math.round(fit.scale * 100)}%` : "100%"}
-      </span>
-    </div>
-  )
-}
-
-/**
- * Plumb's signature: a level line with the plumb bob sweeps down the screen whenever Plumb checks it,
- * on arrival and again after every decision. Hidden for people who prefer reduced motion.
- */
-function Sweep() {
-  const [on, setOn] = React.useState(true)
-  if (!on) return null
-  return (
-    <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden rounded-2xl" aria-hidden="true">
-      <div className="plumb-sweep absolute inset-x-0 h-20 -translate-y-full" onAnimationEnd={() => setOn(false)}>
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent to-ink/[0.06]" />
-        <div className="absolute inset-x-0 bottom-0 h-px bg-ink/70" />
-        <span className="absolute right-2 bottom-0 size-2.5 translate-y-1/2 rounded-full bg-drift" />
-      </div>
-    </div>
-  )
-}
-
-function CheckChip({ label }: { label: string }) {
-  const [on, setOn] = React.useState(true)
-  if (!on) return null
-  return (
-    <div
-      role="status"
-      onAnimationEnd={() => setOn(false)}
-      className="plumb-chip pointer-events-none absolute top-4 left-1/2 flex h-7 -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-3 font-mono text-micro tracking-[0.06em] text-paper uppercase shadow-pop"
-    >
-      <span className="size-1.5 rounded-full bg-drift" aria-hidden="true" />
-      {label}
-    </div>
-  )
-}
-
-function Ctx({ icon: Icon, label, value, mono }: { icon: React.ElementType; label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="flex gap-3 px-3.5 py-3">
-      <Icon className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
-      <dt className="w-24 shrink-0 text-muted">{label}</dt>
-      <dd className={cn("min-w-0 break-words", mono && "font-mono text-small leading-5")}>{value}</dd>
+      <span className="absolute right-4 bottom-4 font-mono text-micro text-muted tabular-nums">{Math.round(fit.scale * 100)}%</span>
     </div>
   )
 }
 
 function Comparison({ issue }: { issue: Issue }) {
-  const pay = (radius: number, color: string, label = "Pay $48.00") => (
-    <div className="flex h-8 items-center justify-center text-micro font-semibold text-white" style={{ background: color, borderRadius: radius }}>
-      {label}
-    </div>
+  const { radius, heading } = CHECKOUT_EVIDENCE
+  const observed = "var(--off-brand)"
+  const sample = (corner: number, color: string, label = "Pay $48.00") => (
+    <div className="flex h-8 items-center justify-center text-micro font-semibold text-white" style={{ backgroundColor: color, borderRadius: corner }}>{label}</div>
   )
-  const brand = "var(--brand)"
-  const off = "var(--off-brand)"
-  // Each side is a subgrid, so the labels, samples and notes line up across the two columns.
-  const cell = (rule: boolean, body: React.ReactNode, note: string) => (
-    <div className="row-span-3 grid grid-rows-subgrid">
-      <div className={rule ? "section-label" : "kicker"}>{rule ? "Design system" : "This screen"}</div>
-      <div className="self-center">{body}</div>
-      <div className={cn("font-mono text-micro leading-snug", rule ? "text-muted" : "text-drift-ink")}>{note}</div>
-    </div>
-  )
-  const pair = (a: React.ReactNode, an: string, b: React.ReactNode, bn: string) => (
-    <div className="grid grid-cols-2 grid-rows-[auto_auto_auto] gap-x-5 gap-y-2.5">
-      {cell(true, a, an)}
-      {cell(false, b, bn)}
+  const pair = (expected: React.ReactNode, before: React.ReactNode, rule: string, finding: string) => (
+    <div className="grid grid-cols-2 grid-rows-[auto_auto_auto] gap-x-4 gap-y-2">
+      {[["Rule at check", expected, rule], ["Original finding", before, finding]].map(([label, content, caption], index) => (
+        <div className="row-span-3 grid grid-rows-subgrid" key={index}>
+          <div className="section-label">{label}</div>
+          <div className="self-center">{content}</div>
+          <div className="font-mono text-micro leading-snug text-muted">{caption}</div>
+        </div>
+      ))}
     </div>
   )
   switch (issue.expected) {
     case "radius":
-      return pair(pay(8, brand), "8px corners", pay(999, off), "Full pill, 999px")
+      return pair(sample(radius.standard, observed), sample(radius.observed, observed), `${radius.standard}px corners`, `${radius.observed}px · pill`)
     case "color":
-      return pair(
-        <div className="h-8 rounded-md" style={{ background: brand }} />,
-        "Brand 600, #404DD1",
-        <div className="h-8 rounded-md" style={{ background: off }} />,
-        "#1A6FE3, not in your palette"
-      )
+      return pair(<div className="h-8 rounded-md bg-brand" />, <div className="h-8 rounded-md bg-off-brand" />, "Brand 600 · #404DD1", "#1A6FE3")
     case "primary":
       return pair(
-        <div className="space-y-1">
-          <div className="flex h-6 items-center justify-center rounded-md border border-line-strong bg-white text-[10.5px] font-semibold">Apply coupon</div>
-          {pay(8, brand)}
-        </div>,
-        "One primary button",
-        <div className="space-y-1">
-          {pay(999, off, "Apply coupon")}
-          {pay(999, off)}
-        </div>,
-        "Two primary buttons"
+        <div className="space-y-1"><div className="grid h-8 place-items-center rounded-lg bg-surface text-micro font-medium shadow-hairline">Apply coupon</div>{sample(radius.observed, observed)}</div>,
+        <div className="space-y-1">{sample(radius.standard, observed, "Apply coupon")}{sample(radius.observed, observed)}</div>,
+        "One primary action", "Two primary actions",
       )
     case "heading":
-      return pair(<div className="text-[28px] leading-none font-semibold">Aa</div>, "40px, a step on your scale", <div className="text-[32px] leading-none font-semibold">Aa</div>, "Set at 44px")
+      return pair(
+        <div className="leading-none font-semibold" style={{ fontSize: heading.standard }}>Aa</div>,
+        <div className="leading-none font-semibold" style={{ fontSize: heading.observed }}>Aa</div>,
+        `${heading.standard}px in v${CHECKOUT_EVIDENCE.headingVersion}`, `${heading.observed}px on Checkout`,
+      )
   }
 }
 
-function Detail({ issue, screen }: { issue: Issue; screen: Screen }) {
+function Detail({ issue }: { issue: Issue }) {
   const { state, dispatch } = useStore()
   const rule = state.rules.find((r) => r.id === issue.ruleId)
-  const proposal = getRuleProposal(issue, state.rules)
-  const open = issue.status === "open"
+  const stale = issue.expected === "heading" && rule && rule.version > CHECKOUT_EVIDENCE.headingVersion
   return (
-    <section aria-label={`${issue.title}, details`} className="border-t border-line px-5 pt-4 pb-8">
-      {open ? (
-        <p className="kicker">
-          Drift detected <span aria-hidden="true">·</span> {screen.name} <span aria-hidden="true">·</span> {toolName(screen.tool)}
-        </p>
-      ) : (
-        <p className={cn("section-label", STATUS[issue.status].tone === "ok" && "text-ok")}>
-          Resolved <span aria-hidden="true">·</span> {STATUS[issue.status].label}
+    <section aria-label={`${issue.title}, details`} className="border-t border-line px-5 pt-3.5 pb-5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className={issue.status === "open" ? "kicker" : "section-label"}>{issue.status === "open" ? "Drift finding" : STATUS[issue.status]}</span>
+        <span className="text-caption text-muted">{CONFIDENCE[issue.confidence]} confidence</span>
+      </div>
+      <h2 className="mt-1 font-display text-title leading-snug font-bold tracking-tight">{issue.reviewCopy?.headline ?? issue.title}</h2>
+      {!issue.reviewCopy && <p className="mt-0.5 text-muted">{issue.found}</p>}
+      <div className="mt-3 rounded-lg bg-paper/60 p-3.5 shadow-hairline"><Comparison issue={issue} /></div>
+      <p className="mt-3 text-ui leading-relaxed text-ink-2">{issue.why}</p>
+      {stale && <p className="mt-1.5 text-ui font-medium">Current scale: v{rule.version} includes Display {CHECKOUT_EVIDENCE.heading.observed}.</p>}
+
+      {rule && (
+        <p className="mt-1.5 text-caption text-muted">
+          <button type="button" className="cursor-pointer rounded-sm text-ink underline decoration-line-strong underline-offset-2 hover:decoration-ink" onClick={() => dispatch({ type: "go", view: "rules" })}>{rule.name}</button>
+          {` · v${rule.version}`}
         </p>
       )}
-      <h2 className="mt-1.5 font-display text-title leading-snug font-bold tracking-[-0.015em]">{issue.title}</h2>
-      <p className="mt-0.5 text-muted">{issue.found}</p>
-
-      <div className="mt-5">
-        <Comparison issue={issue} />
-      </div>
-
-      <div className="mt-5 border-t border-line pt-4">
-        <h3 className="section-label">Why it was flagged</h3>
-        <p className="mt-1.5 leading-relaxed text-ink-2">{issue.why}</p>
-        {rule && (
-          <p className="mt-2 text-caption text-muted">
-            From the{" "}
-            <button className="cursor-pointer text-ink underline decoration-line-strong underline-offset-2 hover:decoration-ink" onClick={() => dispatch({ type: "go", view: "rules" })}>
-              {rule.name}
-            </button>{" "}
-            rule, v{rule.version}, added by {rule.author}.
-          </p>
-        )}
-      </div>
-
-      <div className="mt-4 flex items-center gap-3">
-        <h3 className="section-label">Confidence</h3>
-        <ConfidenceMeter level={issue.confidence} />
-      </div>
-
-      {open && proposal && (
-        <div className="mt-4">
-          <h3 className="section-label">If it became a rule</h3>
-          <p className="mt-1.5 leading-relaxed text-ink-2">
-            {proposal.shapeScopes
-              ? "You'll choose which buttons it covers and where before you publish."
-              : `${proposal.value}. You'll choose where it applies before you publish.`}
-          </p>
+      {issue.note && (
+        <div className="mt-3 border-l-2 border-line-strong pl-3">
+          <p className="section-label">{issue.status === "wrong" ? "Dismissal reason" : "Exception note"}</p>
+          <p className="mt-0.5 wrap-anywhere whitespace-pre-wrap">{issue.note}</p>
         </div>
       )}
     </section>
   )
 }
 
-/**
- * The bar along the bottom of the review that names the decision and holds the choices, the way
- * an approval gate does. It spans the canvas and the inspector so the explanation above keeps its room.
- */
-function DecisionBar({ issue, index, screen }: { issue: Issue | null; index: number; screen: Screen }) {
+function DecisionBar({ issue, number, screen, onNext, onFocusInspector }: { issue: Issue | null; number: number; screen: Screen; onNext: (id: string) => void; onFocusInspector: () => void }) {
   const { state, dispatch } = useStore()
   const actions = useIssueActions()
-  const tool = toolName(screen.tool)
-
-  if (!issue) {
-    return (
-      <div className="flex h-[60px] shrink-0 items-center border-t border-line bg-surface px-5 text-muted">Select a flag to decide what happens to it.</div>
-    )
-  }
-
-  if (issue.status !== "open") {
-    const nextOpen = state.issues.find((i) => i.screenId === screen.id && i.status === "open")
-    const after: Record<Exclude<Issue["status"], "open">, string> = {
-      fixed: `${tool} has the fix. ${screen.author} sees it on their next run.`,
-      allowed: `Allowed on ${screen.name} only. Plumb still flags it everywhere else.`,
-      promoted: `Part of ${SYSTEM_NAME} v${state.systemVersion}. Claude and ${tool} now treat it as correct.`,
-      wrong: "Dismissed. Plumb won't raise this flag again.",
+  const choiceId = React.useId()
+  const result = React.useRef<HTMLDivElement>(null)
+  const previous = React.useRef(issue?.status)
+  const dialogOpen = !!(state.flow?.open || state.modal)
+  const status = issue?.status
+  React.useEffect(() => {
+    if (dialogOpen) return
+    if (status && previous.current !== status && document.activeElement === document.body) {
+      if (status === "open") onFocusInspector()
+      else result.current?.focus()
     }
+    previous.current = status
+  }, [status, dialogOpen, onFocusInspector])
+
+  const bar = "shrink-0 border-t border-line bg-surface px-5 py-3 max-md:px-3"
+  if (!issue) return <div className={cn(bar, "text-muted")}>Select a flag to review it.</div>
+  const decision = `Decision for flag ${number}: ${issue.title}`
+  if (issue.status !== "open") {
+    const next = state.issues.find((i) => i.screenId === screen.id && i.status === "open")
+    const rule = state.rules.find((r) => r.sourceIssueId === issue.id)
+    const outcome = screenReview(screen, state.issues)
+    const message = {
+      fixed: "Only the preview changed.",
+      allowed: "This screen only. Your rules stay the same.",
+      promoted: `Saved in ${SYSTEM_NAME} v${rule?.version ?? state.systemVersion}. The preview is unchanged.`,
+      wrong: "This finding was dismissed. Your rules stay the same.",
+    }[issue.status]
     return (
-      <div className="flex min-h-[60px] shrink-0 items-center gap-4 border-t border-line bg-surface px-5 py-2.5">
-        <span
-          aria-hidden="true"
-          className={cn(
-            "flex size-9 shrink-0 items-center justify-center rounded-[10px]",
-            STATUS[issue.status].tone === "ok" ? "bg-ok-soft text-ok" : "bg-paper-2 text-muted"
-          )}
-        >
-          {STATUS[issue.status].tone === "ok" ? <CheckIcon className="size-4" strokeWidth={2.5} /> : <MinusIcon className="size-4" strokeWidth={2.5} />}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-medium">
-            {issue.title}: {STATUS[issue.status].label.toLowerCase()}
-          </div>
-          <div className="mt-0.5 truncate text-caption text-muted">{after[issue.status as Exclude<Issue["status"], "open">]}</div>
+      <section aria-label={decision} className={cn(bar, "flex flex-wrap items-center justify-between gap-3")}>
+        <div ref={result} id={REVIEW_RESULT_ID} tabIndex={-1} className="min-w-0 rounded-sm">
+          <div className="font-medium">{next ? STATUS[issue.status] : outcome.label}</div>
+          <p className="text-caption text-muted">{message}</p>
         </div>
-        <Button variant="ghost" onClick={() => dispatch({ type: "setStatus", issueId: issue.id, status: "open" })}>
-          <RotateCcwIcon /> Reopen flag
-        </Button>
-        {nextOpen ? (
-          <Button onClick={() => dispatch({ type: "select", issueId: nextOpen.id })}>
-            Next open flag <ArrowRightIcon />
+        <div className="flex flex-wrap gap-2">
+          {issue.status === "promoted" ? (
+            <Button variant="ghost" onClick={() => dispatch({ type: "go", view: "history", historyVersion: rule?.version })}><HistoryIcon /> View in history</Button>
+          ) : (
+            <Button variant="ghost" onClick={() => actions.undo(issue.id)}><RotateCcwIcon aria-hidden="true" /> Undo</Button>
+          )}
+          <Button variant="primary" size="lg" onClick={() => next ? onNext(next.id) : dispatch({ type: "go", view: "inbox" })}>
+            {next ? "Next open flag" : "Back to Inbox"} <ArrowRightIcon aria-hidden="true" />
           </Button>
-        ) : (
-          <Button variant="primary" onClick={() => dispatch({ type: "go", view: "inbox" })}>
-            Back to Inbox <ArrowRightIcon />
-          </Button>
-        )}
-      </div>
+        </div>
+      </section>
     )
   }
 
+  const choices = [
+    { id: "fix", label: "Fix to match", description: "Update the preview to match the rule.", run: () => actions.fix(issue.id) },
+    { id: "allow", label: "Allow here", description: "Keep on this screen only.", run: () => dispatch({ type: "modal", modal: "allow" }) },
+    { id: "rule", label: "Make it a rule", description: "Draft a reusable rule for review.", run: () => dispatch({ type: "startFlow", issueId: issue.id }) },
+  ]
   return (
-    <div className="flex min-h-[60px] shrink-0 items-center gap-4 border-t border-line bg-surface px-5 py-2.5">
-      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-ink font-mono text-ui font-medium text-paper">
-        {index + 1}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="truncate font-medium">What should happen to “{issue.title}”?</div>
-        <div className="mt-0.5 line-clamp-2 text-caption leading-snug text-muted">
-          Fix sends {tool} a corrected version. Allow keeps it on {screen.name} only. A rule makes it your new standard.
-        </div>
+    <section aria-label={decision} className={cn(bar, "flex items-center gap-4 max-md:flex-wrap max-md:gap-2")}>
+      <div className="w-36 shrink-0 max-md:flex max-md:w-full max-md:items-baseline max-md:gap-2">
+        <div className="section-label shrink-0">Flag {String(number).padStart(2, "0")}</div>
+        <p className="mt-0.5 text-caption leading-snug font-medium text-ink-2 max-md:mt-0">{issue.reviewCopy?.decisionLabel ?? issue.reviewCopy?.label ?? issue.title}</p>
       </div>
-      <Button variant="ghost" className="text-muted" onClick={() => dispatch({ type: "modal", modal: "wrong" })}>
-        <FlagIcon /> Report a wrong flag
-      </Button>
-      <span className="h-6 w-px shrink-0 bg-line" aria-hidden="true" />
-      <div className="flex shrink-0 gap-2">
-        <Hint label={`Send ${tool} a fix that follows your rule`} side="top">
-          <Button onClick={() => actions.fix(issue.id)}>
-            <WrenchIcon /> Fix to match
+      <div className="grid min-w-0 flex-1 grid-cols-3 gap-2.5 max-md:w-full max-md:flex-auto max-md:gap-1.5">
+        {choices.map(({ id, label, description, run }) => (
+          <Button key={id} aria-label={label} aria-describedby={`${choiceId}-${id}`} onClick={run} className="h-full min-h-12 min-w-0 flex-col items-start gap-0.5 px-3 py-2 text-left whitespace-normal max-md:px-2">
+            <span>{label}</span>
+            <span id={`${choiceId}-${id}`} className="text-caption leading-snug font-normal text-muted">{description}</span>
           </Button>
-        </Hint>
-        <Hint label={`Keep it on ${screen.name} only`} side="top">
-          <Button onClick={() => dispatch({ type: "modal", modal: "allow" })}>
-            <CircleAlertIcon /> Allow here
-          </Button>
-        </Hint>
-        <Hint label="Make this the new standard" side="top">
-          <Button onClick={() => dispatch({ type: "startFlow", issueId: issue.id })}>
-            <WandSparklesIcon /> Make it a rule
-          </Button>
-        </Hint>
+        ))}
       </div>
-    </div>
-  )
-}
-
-/** What this check ran against, in the mono the deck uses for system data. */
-function StatusBar({ screen, openCount }: { screen: Screen; openCount: number }) {
-  const { state } = useStore()
-  const sep = <span className="h-3 w-px bg-line-strong" aria-hidden="true" />
-  return (
-    <div className="flex h-7 shrink-0 items-center gap-3 overflow-hidden border-t border-line bg-paper-2/50 px-5 font-mono text-micro whitespace-nowrap text-muted">
-      <span className="flex items-center gap-1.5 text-ink-2">
-        <span className={cn("size-1.5 rounded-full", openCount ? "bg-drift" : "bg-ok")} aria-hidden="true" />
-        {screen.file}
-      </span>
-      <span className="ml-auto flex items-center gap-3">
-        <span>
-          {SYSTEM_NAME} v{state.systemVersion}
-        </span>
-        {sep}
-        <span>{state.rules.length} rules</span>
-        {sep}
-        <span>{screen.elementsChecked} elements checked</span>
-      </span>
-    </div>
+      <Button variant="ghost" onClick={() => dispatch({ type: "modal", modal: "wrong" })}><FlagIcon /> Report a wrong flag</Button>
+    </section>
   )
 }

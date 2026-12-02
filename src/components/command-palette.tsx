@@ -23,12 +23,11 @@ import {
   RotateCcwIcon,
   SearchIcon,
   SendIcon,
-  SparklesIcon,
   WandSparklesIcon,
   WrenchIcon,
 } from "lucide-react"
 import { buttonClass, dialogBackdrop, dialogContent, Kbd } from "@/components/ui"
-import { useIssueActions } from "@/actions"
+import { REVIEW_RESULT_ID, useIssueActions } from "@/actions"
 import { useStore } from "@/store"
 import { cn } from "@/lib/utils"
 
@@ -53,10 +52,12 @@ export function CommandPalette({
 }) {
   const { state, dispatch } = useStore()
   const actions = useIssueActions()
+  const focusFixResult = React.useRef(false)
   const selected = state.view === "review" ? state.issues.find((i) => i.id === state.selectedIssueId && i.status === "open") : undefined
   const openFlags = state.issues.filter((i) => i.screenId === "checkout" && i.status === "open")
 
   const run = (value: string) => {
+    focusFixResult.current = value === "fix" && !!selected
     onOpenChange(false)
     if (value.startsWith("go-")) return dispatch({ type: "go", view: value.slice(3) as "inbox" })
     if (value.startsWith("flag-")) return dispatch({ type: "openScreen", screenId: "checkout", issueId: value.slice(5) })
@@ -72,9 +73,9 @@ export function CommandPalette({
         return dispatch({ type: "startFlow", issueId: selected!.id })
       case "inject":
         dispatch({ type: "inject" })
-        return toast("New screen from Claude", { description: "Account settings has a new flag: spacing off the 4px grid." })
+        return toast("New sample flag", { description: "Account settings: spacing off the 4px grid." })
       case "guide":
-        return dispatch({ type: "guide", patch: { visible: !state.guide.visible } })
+        return dispatch({ type: "guide", patch: { visible: !state.guide.visible, introduced: true, intro: false } })
       case "reset":
         dispatch({ type: "reset" })
         return toast("Demo reset")
@@ -82,13 +83,19 @@ export function CommandPalette({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(nextOpen) => {
+      if (nextOpen) focusFixResult.current = false
+      onOpenChange(nextOpen)
+    }}>
       <DialogTrigger shortcut="mod+k" aria-label={triggerLabel} className={triggerClassName ?? buttonClass("secondary", "md", "h-8 justify-between rounded-lg pr-1.5 text-caption font-normal")}>
         {children}
         {shortcut && <DialogShortcut className="ml-auto font-mono text-micro text-muted" />}
       </DialogTrigger>
       <DialogBackdrop className={dialogBackdrop} />
-      <DialogContent className={cn(dialogContent, "top-[14vh] max-w-[580px] overflow-hidden p-0")}>
+      <DialogContent
+        finalFocus={() => focusFixResult.current ? document.getElementById(REVIEW_RESULT_ID) : null}
+        className={cn(dialogContent, "top-[14vh] max-w-[580px] overflow-hidden p-0")}
+      >
         <DialogTitle className="sr-only">Command palette</DialogTitle>
         <Command onAction={run} loop>
           <div className="flex h-12 items-center gap-2.5 border-b border-line px-4">
@@ -143,7 +150,7 @@ export function CommandPalette({
             <span className="flex items-center gap-1.5"><Kbd>↑</Kbd><Kbd>↓</Kbd> Move</span>
             <span className="flex items-center gap-1.5"><Kbd>↵</Kbd> Run</span>
             <span className="flex items-center gap-1.5"><Kbd>Esc</Kbd> Close</span>
-            <span className="ml-auto flex items-center gap-1.5"><SparklesIcon className="size-3.5" aria-hidden="true" /> <span className="font-mono text-micro">Checking against v{state.systemVersion}</span></span>
+            <span className="ml-auto font-mono text-micro">Rules v{state.systemVersion}</span>
           </div>
         </Command>
       </DialogContent>

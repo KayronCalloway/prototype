@@ -2,14 +2,14 @@
 
 Second iteration of the Plumb desktop prototype, built on **Vercel's UI SDK** (`@ui-sdk/react` and `@ui-sdk/core`, beta) with **Tailwind CSS v4**. Same scenario and mock data as the shadcn version, with a more app-like interface.
 
-Everything is mock data. No real AI or tool connections.
+Checkout is the interactive sample. Preview fixes, exceptions and rules last for the session. No tools or teammates are contacted.
 
 ## Run it
 
 ```bash
 npm install
 npm run dev      # app
-npm test         # agent tests (Vitest + jsdom)
+npm test         # interaction and agent tests (Vitest + jsdom)
 ```
 
 Desktop only, 1180px wide or more.
@@ -28,19 +28,19 @@ Before pushing, run `npm run build`, `npm test` and `npm run lint`.
 | Finding things | Click through pages | ⌘K / Ctrl+K command palette (also runs flag actions and facilitator tools) |
 | Screen review | Fixed two columns | Resizable canvas and inspector, with tabs |
 | Flag list | Buttons | Listbox: arrow keys move between flags, pins and list stay in sync |
-| Make it a rule | Three separate pages | One stepped dialog: define, impact, publish |
-| History | List of cards | Timeline component, with an alert dialog for reverting |
-| Reconnect | Fake spinner | Button's built-in pending state |
+| Make it a rule | Three separate pages | Draft, review the scope, approve, then see what was saved |
+| History | List of cards | Timeline with confirmation before reverting a rule added in this session |
+| Reconnect | Fake spinner | Updates the sample connection without claiming a new check |
 | Testing panel | Hidden panel (backtick key) | Facilitator commands in ⌘K |
 | AI agents | Not supported | An agent can operate the UI; publishing and reverting need a person's approval |
 
 ## Walkthrough mode (for the class)
 
-The app runs in a window on a desk. Everything that belongs to the study sits on the desk above the window, not in the app: on first load a welcome screen sets up the scenario, and a walkthrough capsule shows the next of six steps, ticking them off as people go. "Explore on my own" skips it; the capsule's close button or ⌘K › Hide walkthrough turns it off for usability tests. On screens under 1024px wide, a notice suggests a laptop first.
+The prototype opens in Inbox. Choose **Walkthrough** above the app for help finding and reading the evidence, or start the review directly. The guide explains the choices without telling you which one to make. Hide or reopen it without losing any decisions. On screens under 1024px wide, a notice suggests a laptop first.
 
 ## Using it in testing
 
-- **⌘K / Ctrl+K** opens the command palette. Under "Facilitator" you can **Send a new flag** mid-session (Wizard of Oz) or **Reset demo** between participants.
+- **⌘K / Ctrl+K** opens the command palette. Under "Facilitator" you can **Send a new flag** to the Account settings sample mid-session, or **Reset demo** between participants.
 - Each view has a URL: `#inbox`, `#review`, `#rules`, `#history`, `#tools`.
 - Suggested task: "A teammate shipped a new checkout screen. Review it and decide what to do about each issue."
 
@@ -53,12 +53,12 @@ The app runs in a window on a desk. Everything that belongs to the study sits on
 | 03 Interpret | Pins on the canvas and the flag list with confidence |
 | 04 Propose | Flag detail: your rule vs. this screen, why, three choices |
 | 05 Decide | Make it a rule › Define (reason is required) |
-| 06 Act | Make it a rule › Impact (explicit approval) › Publish (progress) |
-| 07 Recover | Flag 4 › Report a wrong flag; undo on every toast; revert in History |
+| 06 Act | Make it a rule › Review impact (explicit approval) › Rule saved |
+| 07 Recover | Report a wrong flag, undo a decision in Review, or revert the latest rule added in this session |
 
 ## Agent-ready
 
-UI SDK lets an AI agent read and operate the interface through the same components a person uses (`src/agent.ts`). In a browser that supports WebMCP, an agent can review flags and draft rules; anything marked `data-agent-confirm` (publishing a rule, reverting the system) asks the person first. `src/test/agent.test.tsx` proves both.
+UI SDK lets an AI agent read and operate the interface through the same components a person uses (`src/agent.ts`). In a browser that supports WebMCP, an agent can review flags and draft rules. Controls marked `data-agent-confirm` ask the person before publishing or reverting. The agent tests exercise review and publication approval.
 
 ## Stack
 
@@ -75,7 +75,7 @@ UI SDK ships its docs inside the package: start at `node_modules/@ui-sdk/react/d
 src/
   data.ts                    mock screens, flags, rules, versions, tools
   store.tsx                  app state and URL sync
-  actions.ts                 fix / allow / dismiss with undo toasts
+  actions.ts                 fix / allow / dismiss with inline undo
   agent.ts                   agent bridge and WebMCP registration
   components/
     ui.tsx                   styled wrappers over UI SDK parts
@@ -87,5 +87,5 @@ src/
   screens/
     inbox.tsx  review.tsx  library.tsx (rules, history, tools)
   test/
-    agent.test.tsx  setup.ts
+    agent.test.tsx  checkout-ux.test.tsx  rule-approval.test.tsx  setup.ts
 ```

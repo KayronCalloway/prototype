@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react"
+import { act, render, screen, within } from "@testing-library/react"
 import { createAgent } from "@ui-sdk/react/agent"
 import { expect, test } from "vitest"
 import App from "@/App"
@@ -21,13 +21,13 @@ test("an agent can find every control on the review screen and resolve a flag", 
   const result = await act(() =>
     agent.act({
       steps: [
-        { ref: "Flags on this screen", action: "setValue", args: ["Color isn't in your palette"] },
+        { ref: "Flags on this screen", action: "setValue", args: ["Button color"] },
         { ref: "Fix to match", action: "press" },
       ],
     })
   )
   expect(result.ok, result.error?.message).toBe(true)
-  expect(screen.getByRole("option", { name: /Color isn't in your palette/ }).textContent).toContain("Fix sent")
+  expect(screen.getByRole("option", { name: /Button color/ }).textContent).toContain("Preview fixed")
 })
 
 test("publishing a rule needs a person's approval", async () => {
@@ -47,9 +47,17 @@ test("publishing a rule needs a person's approval", async () => {
   const publish = { steps: [{ ref: "Approve and publish v15", action: "press" }] }
   const refused = await act(() => agent.act(publish))
   expect(refused.ok).toBe(false)
+  expect(screen.queryByRole("heading", { name: "Rule saved" })).toBeNull()
+  expect(screen.getByRole("button", { name: "Approve and publish v15" })).toBeTruthy()
 
   approve = true
-  const allowed = await act(() => agent.act(publish))
-  expect(allowed.ok, allowed.error?.message).toBe(true)
-  expect(await screen.findByText("Sending your rule to every tool")).toBeTruthy()
+  try {
+    const allowed = await act(() => agent.act(publish))
+    expect(allowed.ok, allowed.error?.message).toBe(true)
+    const receipt = within(screen.getByRole("dialog", { name: "Rule saved" }))
+    expect(receipt.getByRole("region", { name: "Publishing details" }).textContent).toContain("Pay buttons may use a pill shape")
+    expect(receipt.queryByRole("progressbar")).toBeNull()
+  } finally {
+    approve = false
+  }
 })
