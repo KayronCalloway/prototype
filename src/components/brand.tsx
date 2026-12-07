@@ -30,6 +30,30 @@ export function PlumbTile({ size, label, className }: { size: number; label?: st
   )
 }
 
+/** Acme Commerce's flat A with a shelf crossbar, in the customer's approved blue. */
+export function AcmeMark({ size = 22 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 30 30" aria-hidden="true">
+      <path d="M15 5 L24 24 H21.5 L15 10 L8.5 24 H6 Z" fill="#404dd1" />
+      <rect x="12.6" y="18.5" width="4.8" height="5.5" rx="1" fill="#404dd1" />
+    </svg>
+  )
+}
+
+export function AcmeWorkspaceTile({ size, label, className }: { size: number; label?: string; className?: string }) {
+  return (
+    <span
+      role={label ? "img" : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      className={cn("inline-flex shrink-0 items-center justify-center bg-surface shadow-hairline", className)}
+      style={{ width: size, height: size, borderRadius: Math.round(size * 0.24) }}
+    >
+      <AcmeMark size={Math.round(size * 0.9)} />
+    </span>
+  )
+}
+
 export function ToolTile({ id, className }: { id: ToolId; className?: string }) {
   const letter = { claude: "C", lovable: "L", replit: "R", figma: "F" }[id]
   return (

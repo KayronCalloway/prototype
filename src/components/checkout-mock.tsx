@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils"
 import { CHECKOUT_EVIDENCE, type Issue } from "@/data"
+import { AcmeMark } from "@/components/brand"
 
 function CanvasPin({ issue, number, active, className, onSelect }: { issue: Issue; number: number; active: boolean; className: string; onSelect: () => void }) {
   const open = issue.status === "open"
@@ -18,18 +19,6 @@ function CanvasPin({ issue, number, active, className, onSelect }: { issue: Issu
     >
       {number}
     </button>
-  )
-}
-
-// Acme Commerce's own mark: a flat "A" whose crossbar reads as a counter or shelf.
-// This is the customer's brand, kept in Acme's own palette (brand #404dd1, ink, muted),
-// not Plumb's tokens. The flagged off-brand #1a6fe3 is never used.
-function AcmeMark() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 30 30" aria-hidden="true">
-      <path d="M15 5 L24 24 H21.5 L15 10 L8.5 24 H6 Z" fill="#404dd1" />
-      <rect x="12.6" y="18.5" width="4.8" height="5.5" rx="1" fill="#404dd1" />
-    </svg>
   )
 }
 

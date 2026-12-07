@@ -4,7 +4,7 @@ import { Badge, Button, Hint } from "@/components/ui"
 import { CommandPalette } from "@/components/command-palette"
 import { TrafficLights } from "@/components/frame"
 import { SYSTEM_NAME, screenReview, screens, toolName } from "@/data"
-import { PlumbTile, ToolTile } from "@/components/brand"
+import { AcmeWorkspaceTile, ToolTile } from "@/components/brand"
 export { PlumbMark, PlumbTile, ToolTile } from "@/components/brand"
 import { useStore, type View } from "@/store"
 import { cn } from "@/lib/utils"
@@ -98,7 +98,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
         <div className="flex h-12 shrink-0 items-center">
           <TrafficLights small />
         </div>
-        <PlumbTile size={32} label={`Plumb, ${SYSTEM_NAME}`} className="mb-3" />
+        <AcmeWorkspaceTile size={32} label={SYSTEM_NAME} className="mb-3" />
         <Hint label="Search  ⌘K">
           <span>
             <CommandPalette open={paletteOpen} onOpenChange={onPalette} shortcut={false} triggerLabel="Search or run a command" triggerClassName={railButton(false)}>
@@ -145,7 +145,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
       </div>
       <div className="px-3">
         <div className="flex h-9 items-center gap-2.5 px-2">
-          <PlumbTile size={24} />
+          <AcmeWorkspaceTile size={24} />
           <span className="truncate font-semibold tracking-[-0.01em]">{SYSTEM_NAME}</span>
         </div>
         <CommandPalette open={paletteOpen} onOpenChange={onPalette} triggerClassName={cn(ROW, "mt-1 w-full text-muted hover:bg-surface/60 hover:text-ink")}>

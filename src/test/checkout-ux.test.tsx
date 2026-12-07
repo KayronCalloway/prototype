@@ -42,6 +42,23 @@ test("the Checkout preview identifies the Acme Commerce storefront", () => {
   expect(main().getByText("COMMERCE", { exact: true })).toBeTruthy()
 })
 
+test.each(["expanded", "collapsed"] as const)("the %s sidebar uses the same Acme mark as Checkout", (layout) => {
+  render(<App initialView="review" />)
+  if (layout === "expanded") fireEvent.click(button("Show sidebar"))
+
+  const sidebar = within(screen.getByRole("navigation", { name: "Main" }).closest("aside")!)
+  const tile = layout === "expanded"
+    ? sidebar.getByText("Acme Commerce", { exact: true }).previousElementSibling
+    : sidebar.getByRole("img", { name: /Acme Commerce$/ })
+  const storefrontMark = main().getByText("COMMERCE", { exact: true }).closest("div")?.querySelector("svg path")
+  const workspaceMark = tile?.querySelector("svg path")
+
+  expect(storefrontMark?.getAttribute("fill")).toBe("#404dd1")
+  expect(workspaceMark?.getAttribute("d")).toBe(storefrontMark?.getAttribute("d"))
+  expect(workspaceMark?.getAttribute("fill")).toBe(storefrontMark?.getAttribute("fill"))
+  if (layout === "collapsed") expect(tile?.getAttribute("aria-label")).toBe("Acme Commerce")
+})
+
 test("the optional walkthrough opens and can be hidden without doing any task", () => {
   window.history.replaceState(null, "", "#inbox")
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
