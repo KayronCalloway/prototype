@@ -21,6 +21,31 @@ function CanvasPin({ issue, number, active, className, onSelect }: { issue: Issu
   )
 }
 
+// Acme Commerce's own mark: a flat "A" whose crossbar reads as a counter or shelf.
+// This is the customer's brand, kept in Acme's own palette (brand #404dd1, ink, muted),
+// not Plumb's tokens. The flagged off-brand #1a6fe3 is never used.
+function AcmeMark() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 30 30" aria-hidden="true">
+      <path d="M15 5 L24 24 H21.5 L15 10 L8.5 24 H6 Z" fill="#404dd1" />
+      <rect x="12.6" y="18.5" width="4.8" height="5.5" rx="1" fill="#404dd1" />
+    </svg>
+  )
+}
+
+// The storefront header on the customer's checkout screen: mark + wordmark.
+function AcmeBrand() {
+  return (
+    <div className="flex w-fit items-center gap-2" aria-hidden="true">
+      <AcmeMark />
+      <span className="leading-none">
+        <span className="block text-[15px] font-semibold tracking-tight text-[#12141A]">Acme</span>
+        <span className="mt-0.5 block text-[8.5px] font-medium tracking-[0.16em] text-[#5C5E66]">COMMERCE</span>
+      </span>
+    </div>
+  )
+}
+
 // The screen Lovable generated. Each pin is anchored to the element it flags, and
 // resolving a flag changes what the screen shows, so a fix is visible right away.
 export function CheckoutMock({ issues, selectedId, onPin }: { issues: Issue[]; selectedId: string | null; onPin: (id: string) => void }) {
@@ -40,7 +65,9 @@ export function CheckoutMock({ issues, selectedId, onPin }: { issues: Issue[]; s
 
   return (
     <div className="rounded-2xl border border-line bg-white px-10 pt-9 pb-10 shadow-[0_1px_2px_rgb(18_20_26/0.05),0_16px_40px_-16px_rgb(18_20_26/0.22)]">
-      <div className="relative inline-block">
+      <AcmeBrand />
+
+      <div className="relative mt-10 inline-block">
         <h2 className="leading-none font-semibold tracking-tight text-[#12141A]" style={{ fontSize: headingFixed ? CHECKOUT_EVIDENCE.heading.standard : CHECKOUT_EVIDENCE.heading.observed }}>Checkout</h2>
         {pin("heading", "top-0 -right-8")}
       </div>

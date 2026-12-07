@@ -36,6 +36,12 @@ test("Checkout is reachable without dismissing a tour", () => {
   expect(main().getByRole("heading", { name: "Review Checkout" })).toBeTruthy()
 })
 
+test("the Checkout preview identifies the Acme Commerce storefront", () => {
+  render(<App initialView="review" />)
+  expect(main().getByText("Acme", { exact: true })).toBeTruthy()
+  expect(main().getByText("COMMERCE", { exact: true })).toBeTruthy()
+})
+
 test("the optional walkthrough opens and can be hidden without doing any task", () => {
   window.history.replaceState(null, "", "#inbox")
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
